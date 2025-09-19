@@ -4,17 +4,18 @@ Defines the OpenAI-compatible API endpoint for chat completions.
 This module provides a translation layer to allow tools designed for the OpenAI API
 (like Open WebUI) to interact with our gateway.
 """
-import time
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.schemas.chat import ChatRequest, ChatResponse, OpenAICompatibleRequest
-from app.services.chat_service import run_chat_completion
+from app.services.chat_service import stream_chat_completion
+from app.api.v1.utils import format_as_openai_sse
 
 router = APIRouter()
 
-@router.post("/chat/completions", response_model=ChatResponse)
+@router.post("/chat/completions")
 def openai_chat_completion(
     request: OpenAICompatibleRequest, 
     db: Session = Depends(get_db)
@@ -43,6 +44,9 @@ def openai_chat_completion(
 
     # Now, we call our existing service with the translated request.
     # The rest of the flow is identical.
-    provider, llm_response_text = run_chat_completion(internal_request, db)
-
-    return ChatResponse(content=llm_response_text)
+    raw_text_generator = stream_chat_completion(internal_request, db)
+    
+    # Wrap the raw text generator with the SSE formatter
+    sse_generator = format_as_openai_sse(raw_text_generator, request.model)
+    
+    return StreamingResponse(sse_generator, media_type="text/event-stream")

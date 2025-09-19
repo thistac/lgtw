@@ -81,9 +81,19 @@ Criar um gateway de LLM pessoal e simples, com o objetivo de centralizar chamada
   - O repositório foi inicializado e todos os arquivos do projeto foram adicionados em um *commit* inicial, estabelecendo um baseline estável.
 
 ## 4. Status Atual
+### Passo 10: Implementação de Respostas via Streaming
+- **Objetivo:** Melhorar a experiência do usuário, exibindo a resposta do LLM em tempo real, em vez de aguardar a resposta completa.
+- **Implementação:**
+  - **Backend:** Uma nova função `stream_chat_completion` foi criada no `chat_service`, utilizando o método `.stream()` do LangChain. Os endpoints da API foram atualizados para usar `StreamingResponse` do FastAPI, retornando um fluxo de texto.
+  - **`GitHubChat` Refatorado:** O método `_stream` foi implementado na classe customizada, incluindo um parser para o protocolo Server-Sent Events (SSE) da API do GitHub.
+  - **Frontend:** O JavaScript no `index.html` foi modificado para usar a API `ReadableStream` do navegador, consumindo os "chunks" de texto e anexando-os dinamicamente à área de resposta.
+  - **Robustez e Qualidade:**
+    - A função `run_chat_completion` (não-streaming) foi removida, tornando o código mais enxuto.
+    - Foi implementado um **Circuit Breaker** granular (por modelo) para lidar de forma inteligente com erros de `rate limit` (429), seguindo as melhores práticas da API.
+    - A lógica de tratamento de erro e preparação de requisição foi refatorada para um método auxiliar, seguindo o princípio **DRY (Don't Repeat Yourself)**.
 
-- **Funcionalidade Principal:** O gateway está **100% funcional** para requisições e respostas completas (não-streaming). Ele consegue receber uma requisição, buscar dinamicamente as configurações e credenciais do provedor no banco de dados e realizar a inferência no LLM correto.
+- **Funcionalidade Principal:** O gateway agora suporta **respostas via streaming**, proporcionando uma experiência de usuário moderna e interativa.
 - **Arquitetura:** O sistema está robusto, desacoplado e pronto para ser estendido com novos provedores sem a necessidade de alterar o código do serviço principal.
 - **Observabilidade:** A aplicação agora conta com um sistema de logging estruturado, configurável e de fácil leitura.
 - **Controle de Versão:** O projeto está sob controle de versão com Git, garantindo segurança e um histórico detalhado das alterações.
-- **Próximos Passos:** O foco agora é a implementação de respostas via **streaming** para melhorar a experiência do usuário.
+- **Próximos Passos:** O foco agora pode se voltar para aprimorar a compatibilidade do streaming (e.g., Server-Sent Events para o Open WebUI) e adicionar mais funcionalidades à UI.

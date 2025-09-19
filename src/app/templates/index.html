@@ -52,7 +52,7 @@
 
             submitBtn.disabled = true;
             submitBtn.textContent = 'Thinking...';
-            responseContent.textContent = '...';
+            responseContent.textContent = ''; // Clear previous response
 
             const providerId = document.getElementById('provider_id').value;
             const model = document.getElementById('model').value;
@@ -83,8 +83,34 @@
                     throw new Error(errorData.detail || `HTTP error! status: ${response.status}`);
                 }
 
-                const data = await response.json();
-                responseContent.textContent = data.content;
+                // Handle the streaming response
+                // This is more complex now as we parse Server-Sent Events (SSE)
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) {
+                        console.log("Stream finished.");
+                        break; // Stream finished
+                    }
+                    
+                    const sseChunk = decoder.decode(value, { stream: true });
+                    
+                    // An SSE stream can contain multiple events, separated by \n\n
+                    const events = sseChunk.split('\n\n');
+                    for (const event of events) {
+                        if (event.startsWith('data: ')) {
+                            const dataStr = event.substring(6).trim();
+                            if (dataStr === '[DONE]') {
+                                continue; // End of stream signal
+                            }
+                            const data = JSON.parse(dataStr);
+                            const content = data.choices[0]?.delta?.content || '';
+                            responseContent.textContent += content;
+                        }
+                    }
+                }
 
             } catch (error) {
                 console.error('Error:', error);
