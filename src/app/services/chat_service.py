@@ -9,8 +9,8 @@ This module contains the business logic for:
 """
 import logging
 from fastapi import HTTPException, Depends
-from pydantic import SecretStr
-from typing import TypeAlias, Tuple
+from pydantic import SecretStr, BaseModel
+from typing import TypeAlias, Tuple, Generator
 from sqlalchemy.orm import Session
 
 # LangChain components
@@ -68,28 +68,24 @@ def convert_messages(messages: list[ChatMessage]) -> list[BaseMessage]:
             lc_messages.append(AIMessage(content=msg.content))
     return lc_messages
 
-def run_chat_completion(request: ChatRequest, db: Session) -> Tuple[str, str]:
+def stream_chat_completion(request: ChatRequest, db: Session) -> Generator[str, None, None]:
     """
-    Runs the chat completion logic using LangChain.
+    Runs the chat completion logic using LangChain's streaming capabilities.
     
-    Returns a tuple containing (provider, response_text).
+    Yields response chunks as they are received from the LLM.
     """
     try:
-        # 1. Get the appropriate LLM provider (OpenAI or GitHub)
-        provider_id, llm = get_llm_provider(request.provider_id, request.model, db)
+        # 1. Get the appropriate LLM provider
+        _, llm = get_llm_provider(request.provider_id, request.model, db)
         
         # 2. Convert incoming messages to LangChain format
         lc_messages = convert_messages(request.messages)
 
-        # 3. Invoke the LLM. Thanks to our unified interface, we don't need a match/case block anymore.
-        llm_response = llm.invoke(lc_messages)
-        llm_response_text = str(llm_response.content)
-        
-        return provider_id, llm_response_text
+        # 3. Use the .stream() method which returns an iterator
+        for chunk in llm.stream(lc_messages):
+            yield str(chunk.content)
 
-    except HTTPException as e:
-        raise e # Re-raise HTTP exceptions from our logic
     except Exception as e:
-        # Catch-all for other errors (e.g., API connection issues, invalid response)
-        logging.exception("An unexpected error occurred during LLM call.")
-        raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {str(e)}")
+        logging.exception("An error occurred during chat streaming.")
+        # Yield a final error message to be displayed in the stream on the frontend
+        yield f"\n\nSTREAM ERROR: {str(e)}"
