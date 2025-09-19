@@ -1,0 +1,22 @@
+# -- Core Web Framework --
+fastapi
+uvicorn[standard]
+
+# -- Database --
+sqlalchemy
+psycopg2-binary
+
+# -- Configuration & Utilities --
+pydantic-settings
+jinja2
+python-dotenv
+requests
+cryptography
+
+# -- LangChain Core & Integrations --
+langchain
+langchain-openai
+langchain-community
+
+# -- Rich Logging & Display --
+rich
