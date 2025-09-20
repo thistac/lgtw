@@ -16,6 +16,7 @@ cryptography
 # -- LangChain Core & Integrations --
 langchain
 langchain-openai
+langchain-azure-ai
 langchain-community
 
 # -- Rich Logging & Display --

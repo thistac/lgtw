@@ -4,12 +4,14 @@ import httpx
 from datetime import datetime, timezone, timedelta
 import logging
 import json
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from langchain_core.callbacks.manager import CallbackManagerForLLMRun
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.outputs import ChatGeneration, ChatResult, ChatGenerationChunk
+
+from .github_schema import GitHubResponse, GitHubStreamResponse
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,7 @@ class GitHubChat(BaseChatModel):
     api_url: str
     api_key: SecretStr
     timeout: int = 120
+    _client: httpx.Client = httpx.Client() # Reusable HTTP client
 
     @property
     def _llm_type(self) -> str:
@@ -59,30 +62,13 @@ class GitHubChat(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         """Makes the API call to the GitHub Chat API and formats the response."""
+        # DRY Principle: _generate is now just a consumer of _stream
+        # Explicitly cast chunk content to string to satisfy the type checker,
+        # as AIMessageChunk.content can be a list in other contexts.
+        full_response_content = "".join(str(chunk.message.content) for chunk in self._stream(messages, stop, run_manager, **kwargs))
         
-        # Proactively check if we are blocked before making a call
-        self._check_rate_limit_block()
-        
-        headers, payload = self._prepare_request_payload(messages, stream=False)
-
-        try:
-            # Use httpx.stream even for blocking calls to keep consistency,
-            # but read the full response immediately.
-            with httpx.stream("POST", self.api_url, headers=headers, json=payload, timeout=self.timeout) as response:
-                response.raise_for_status()
-                # Since this is a blocking call, we read the entire body and parse it.
-                response_data = response.read()
-                data = json.loads(response_data)
-
-            content = data["choices"][0]["message"]["content"]
-            chat_generation = ChatGeneration(message=AIMessage(content=content))
-            return ChatResult(generations=[chat_generation])
-
-        except httpx.HTTPStatusError as e:
-            self._handle_api_error(e, context="blocking call")
-        except Exception as e:
-            logger.exception("An unexpected error occurred during GitHub Chat API call.")
-            raise
+        chat_generation = ChatGeneration(message=AIMessage(content=full_response_content))
+        return ChatResult(generations=[chat_generation])
 
     def _handle_api_error(self, e: httpx.HTTPStatusError, context: str):
         """
@@ -148,7 +134,7 @@ class GitHubChat(BaseChatModel):
         headers, payload = self._prepare_request_payload(messages, stream=True)
 
         try:
-            with httpx.stream("POST", self.api_url, headers=headers, json=payload, timeout=self.timeout) as response:
+            with self._client.stream("POST", self.api_url, headers=headers, json=payload, timeout=self.timeout) as response:
                 response.raise_for_status()
                 
                 # Iterate over the SSE (Server-Sent Events) stream line by line
@@ -166,19 +152,21 @@ class GitHubChat(BaseChatModel):
                             break
 
                         try:
-                            data = json.loads(json_str)
-                            choices = data.get("choices")
-
-                            # Gracefully handle metadata messages that have no choices
-                            if not choices:
-                                logger.debug(f"Received metadata from stream: {data}")
+                            # Validate the response chunk with Pydantic
+                            data = GitHubStreamResponse.model_validate_json(json_str)
+                            
+                            if not data.choices:
+                                logger.debug(f"Received stream chunk with no choices: {data}")
                                 continue
 
-                            content = choices[0].get("delta", {}).get("content")
+                            content = data.choices[0].delta.content
                             if content is not None: # Can be an empty string
                                 yield ChatGenerationChunk(message=AIMessageChunk(content=content))
-                        except (json.JSONDecodeError, IndexError):
-                            logger.warning(f"Could not parse stream line as JSON: {json_str}")
+                        except ValidationError as ve:
+                            logger.warning(f"Could not validate stream chunk: {ve}. JSON: '{json_str}'")
+                            continue
+                        except (json.JSONDecodeError, IndexError) as pe:
+                            logger.warning(f"Could not parse stream line: {pe}. JSON: '{json_str}'")
                             continue
 
         except httpx.HTTPStatusError as e:

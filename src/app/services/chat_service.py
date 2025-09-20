@@ -17,14 +17,16 @@ from sqlalchemy.orm import Session
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, AIMessage
 
+from app.core.config import settings
 # Local components
 from app.db.session import get_db
 from app.schemas.chat import ChatRequest, ChatMessage
 from app.llm.github import GitHubChat
+from app.llm.azure_ai_proxy import AzureAIProxyChat
 from app.services import credential_service, provider_service
 
 # Define a clear type for the return value of the provider factory
-LLMProviderInfo: TypeAlias = Tuple[str, ChatOpenAI | GitHubChat]
+LLMProviderInfo: TypeAlias = Tuple[str, ChatOpenAI | GitHubChat | AzureAIProxyChat] # AzureAIProxyChat is a subclass of BaseChatModel
 
 
 def get_llm_provider(provider_id: str, model_name: str, db: Session) -> LLMProviderInfo:
@@ -52,6 +54,15 @@ def get_llm_provider(provider_id: str, model_name: str, db: Session) -> LLMProvi
     elif provider_id_str == "github_chat":
         # Our custom GitHubChat now accepts the same parameters
         llm = GitHubChat(model=model_name, api_key=SecretStr(api_key), api_url=str(matched_provider.api_base_url))
+        return provider_id_str, llm
+    elif provider_id_str == "github_proxy":
+        # The new experimental client. All specific logic is now encapsulated
+        # within the AzureAIProxyChat class itself.
+        llm = AzureAIProxyChat(
+            model=model_name,
+            api_key=SecretStr(api_key),
+            api_url=str(matched_provider.api_base_url)
+        )
         return provider_id_str, llm
 
     raise HTTPException(status_code=400, detail=f"Model provider client for '{provider_id_str}' is not implemented.")

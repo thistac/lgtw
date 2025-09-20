@@ -96,4 +96,22 @@ Criar um gateway de LLM pessoal e simples, com o objetivo de centralizar chamada
 - **Arquitetura:** O sistema está robusto, desacoplado e pronto para ser estendido com novos provedores sem a necessidade de alterar o código do serviço principal.
 - **Observabilidade:** A aplicação agora conta com um sistema de logging estruturado, configurável e de fácil leitura.
 - **Controle de Versão:** O projeto está sob controle de versão com Git, garantindo segurança e um histórico detalhado das alterações.
-- **Próximos Passos:** O foco agora pode se voltar para aprimorar a compatibilidade do streaming (e.g., Server-Sent Events para o Open WebUI) e adicionar mais funcionalidades à UI.
+
+### Passo 11: Foco na Compatibilidade com Open WebUI
+- **Objetivo Estratégico:** Posicionar o projeto como um backend leve e eficiente para UIs de mercado, como o Open WebUI, servindo como uma alternativa pessoal e de baixo recurso ao LiteLLM.
+- **Decisão:** Priorizar a implementação de endpoints de compatibilidade da API OpenAI em vez de aprimorar a UI interna, que serve primariamente como uma ferramenta de teste.
+- **Implementação Inicial:**
+  - **Padronização da Saída:** O endpoint de chat (`/api/v1/chat`) e o de compatibilidade (`/api/v1/openai/chat/completions`) foram padronizados para retornar um fluxo no formato **Server-Sent Events (SSE)**, que é o padrão esperado por clientes como o Open WebUI.
+  - **Frontend Adaptado:** A UI interna foi atualizada para consumir e decodificar corretamente o fluxo SSE.
+
+### Passo 12: Refatoração do Cliente GitHub com Herança Inteligente
+- **Objetivo:** Aumentar a robustez e a capacidade do cliente para a API do GitHub, que é o principal provedor *free-tier* do projeto.
+- **Descoberta Chave:** Após investigação, foi constatado que a API do GitHub Models é um proxy para a **API de Inferência do Azure AI**.
+- **Decisão Arquitetural:** Em vez de manter uma implementação manual (`GitHubChat`), foi decidido criar uma nova classe que herda da classe oficial `AzureAIChatCompletionsModel` do pacote `langchain-azure-ai`.
+- **Implementação:**
+  - Uma nova classe, `AzureAIProxyChat`, foi criada em paralelo para não interromper a funcionalidade existente.
+  - A classe atua como um **Adaptador**, traduzindo os parâmetros genéricos do nosso gateway (`api_url`, `api_key`) para os específicos da classe-mãe (`endpoint`, `credential`).
+  - Durante a depuração, foram adicionadas lógicas para ajustar a URL do endpoint e para configurar um `read_timeout`, tornando o cliente resiliente a provedores que demoram a responder.
+- **Resultado:** A nova implementação `AzureAIProxyChat` é superior, pois herda gratuitamente funcionalidades avançadas (como `tool_calling`), é mais robusta e tem sua lógica principal mantida pela equipe do LangChain. Ela se tornará a implementação padrão para o provedor do GitHub.
+
+- **Próximos Passos:** Com a fundação do gateway sólida e a capacidade de usar funcionalidades avançadas, o foco agora se volta para a construção de lógicas de conversação mais complexas, explorando o uso de **memória** e o framework **LangGraph** para criar agentes.
